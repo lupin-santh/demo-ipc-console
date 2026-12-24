@@ -10,6 +10,7 @@ import socket
 import threading
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 import datetime
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,6 +34,14 @@ lock = threading.Lock()
 def runtime_log(message, level="INFO"):
     stamp = dt.datetime.now().strftime("%H:%M:%S")
     print(f"[{stamp}] [{level}] {message}", flush=True)
+
+def is_default_rtsp_url(url):
+    """Return True when the RTSP URL is empty or still uses a bundled placeholder."""
+    parsed = urlsplit((url or "").strip())
+    if not parsed.hostname or parsed.hostname == "192.0.2.10":
+        return True
+    path = parsed.path.rstrip("/").lower()
+    return path.endswith(("/stream1", "/media/video1", "/streaming/channels/101"))
 
 def tcp_probe(host, port, timeout=2):
     try:

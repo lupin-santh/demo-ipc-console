@@ -25,6 +25,13 @@ class AppHelperTests(unittest.TestCase):
         self.assertIn("0:a:0?", command)
         self.assertEqual(command[-1], str(target))
 
+    def test_is_default_rtsp_url_detects_placeholders(self):
+        self.assertTrue(app.is_default_rtsp_url(""))
+        self.assertTrue(app.is_default_rtsp_url("rtsp://192.0.2.10:554/Streaming/Channels/101"))
+        self.assertTrue(app.is_default_rtsp_url("rtsp://172.20.10.3:554/Streaming/Channels/101"))
+        self.assertTrue(app.is_default_rtsp_url("rtsp://camera/stream1"))
+        self.assertFalse(app.is_default_rtsp_url("rtsp://172.20.10.3:554/cam/realmonitor?channel=1&subtype=0"))
+
 
 class DiscoveryParserTests(unittest.TestCase):
     def test_parse_probe_match_extracts_device_fields(self):

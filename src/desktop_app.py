@@ -104,6 +104,7 @@ class CameraWindow(Gtk.Window):
         self.preview_stop = None
         self.preview_thread = None
         self.preview_restart_pending = False
+        self.pending_rtsp_autofill = False
         self.closing = False
         self.record_process = None
         self.record_path = None
@@ -355,7 +356,7 @@ class CameraWindow(Gtk.Window):
         netloc = f"{quote(user, safe='')}:{quote(password, safe='')}@{host}"
         return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
 
-    def connect_camera(self, *_):
+    def connect_camera(self, *_args, autofill_rtsp=False):
         raw_url = self.onvif_entry.get_text().strip()
         try:
             parsed = urlsplit(raw_url)
@@ -372,6 +373,7 @@ class CameraWindow(Gtk.Window):
         self.apply_credentials()
         self.set_badge(self.onvif_badge, False, "ONVIF Connecting…")
         self.connect_button.set_sensitive(False); self.write_status("Connecting ONVIF…", f"Connecting to ONVIF service {raw_url}")
+        should_autofill = autofill_rtsp or self.pending_rtsp_autofill
         def worker():
             reachable, detail = camera.tcp_probe(parsed.hostname, port)
             result = camera.init_onvif() if reachable else {
@@ -379,7 +381,7 @@ class CameraWindow(Gtk.Window):
                 "message": f"Cannot reach {parsed.hostname}:{port}",
                 "detail": detail,
             }
-            GLib.idle_add(self.connection_result, result)
+            GLib.idle_add(self.connection_result, result, should_autofill)
         threading.Thread(target=worker, daemon=True).start()
 
     def scan_onvif_devices(self, *_args):
@@ -433,7 +435,7 @@ class CameraWindow(Gtk.Window):
             elif not devices:
                 hint.set_text("No ONVIF devices found. Check that discovery is enabled and UDP 3702 is allowed.")
             else:
-                hint.set_text(f"Found {len(devices)} ONVIF device(s). Select one to use its service URL.")
+                hint.set_text(f"Found {len(devices)} ONVIF device(s). Select one to use its service URL and RTSP stream URL.")
                 for device in devices:
                     url = device["xaddrs"][0]
                     store.append((device["source_ip"], url, device["interface"], device["endpoint_id"]))
@@ -456,17 +458,19 @@ class CameraWindow(Gtk.Window):
         dialog_state["closed"] = True
         dialog.destroy()
         if selected_url:
+            self.pending_rtsp_autofill = True
             self.onvif_entry.set_text(selected_url)
-            self.connect_camera()
+            self.connect_camera(autofill_rtsp=True)
 
-    def connection_result(self, result):
+    def connection_result(self, result, autofill_rtsp=False):
         self.connect_button.set_sensitive(True)
         if result.get("ok"):
+            self.pending_rtsp_autofill = False
             self.set_badge(self.onvif_badge, True, "ONVIF Online")
             discovered = result.get("stream_uri")
             if discovered:
                 current = self.rtsp_entry.get_text().strip()
-                if not current or current.endswith("/stream1") or current.endswith("/media/video1"):
+                if autofill_rtsp or camera.is_default_rtsp_url(current):
                     self.rtsp_entry.set_text(unescape(discovered))
             device = f"{result.get('manufacturer','')} {result.get('model','')}".strip()
             self.write_status("ONVIF ready", f"ONVIF initialized for {device or 'camera'}")
